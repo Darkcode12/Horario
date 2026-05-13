@@ -12,20 +12,39 @@ const PRESET_COLORS = [
 const DOW_NAMES = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
 const DOW_FULL  = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 
-/* ─────────────────── DATE HELPERS (UTC-8 Baja California) ─────────────────── */
+/* ─────────────────── DATE HELPERS (America/Tijuana) ─────────────────── */
 
 function nowBC() {
-  const bcMs = Date.now() + (-8 * 60 * 60 * 1000);
-  return new Date(bcMs);
+  // Use Intl to get the correct local time in Tijuana/Baja California,
+  // which observes US Pacific DST (UTC-8 winter, UTC-7 summer).
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Tijuana',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const get = type => parts.find(p => p.type === type).value;
+  // Build a plain object with the local BC time components
+  return {
+    year:    parseInt(get('year')),
+    month:   parseInt(get('month')),
+    day:     parseInt(get('day')),
+    hours:   parseInt(get('hour')),
+    minutes: parseInt(get('minute')),
+    seconds: parseInt(get('second')),
+    // JS day-of-week via a Date constructed in BC local time
+    dow: (new Date(`${get('year')}-${get('month')}-${get('day')}T00:00:00`).getDay() + 6) % 7,
+  };
 }
 
 function today() {
-  const d = nowBC();
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
+  const t = nowBC();
+  return `${t.year}-${String(t.month).padStart(2,'0')}-${String(t.day).padStart(2,'0')}`;
 }
 
 function todayDow() {
-  return (nowBC().getUTCDay() + 6) % 7;
+  return nowBC().dow;
 }
 
 function dateToYMD(d) {
@@ -54,8 +73,8 @@ function timeToMinutes(hhmm) {
 }
 
 function nowHHMM() {
-  const d = nowBC();
-  return `${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`;
+  const t = nowBC();
+  return `${String(t.hours).padStart(2,'0')}:${String(t.minutes).padStart(2,'0')}`;
 }
 
 function minutesToHHMM(min) {
