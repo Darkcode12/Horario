@@ -12,12 +12,61 @@ const PRESET_COLORS = [
 const DOW_NAMES = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
 const DOW_FULL  = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 
+/* ─────────────────── DATE HELPERS (UTC-8 Baja California) ─────────────────── */
+
+function nowBC() {
+  const bcMs = Date.now() + (-8 * 60 * 60 * 1000);
+  return new Date(bcMs);
+}
+
+function today() {
+  const d = nowBC();
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
+}
+
+function todayDow() {
+  return (nowBC().getUTCDay() + 6) % 7;
+}
+
+function dateToYMD(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function ymdToDate(ymd) {
+  const [y,m,d] = ymd.split('-').map(Number);
+  return new Date(y, m-1, d);
+}
+function addDays(ymd, n) {
+  const d = ymdToDate(ymd);
+  d.setDate(d.getDate() + n);
+  return dateToYMD(d);
+}
+
+function fmt12(hhmm) {
+  let [h, m] = hhmm.split(':').map(Number);
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  return `${h}:${String(m).padStart(2,'0')} ${ampm}`;
+}
+
+function timeToMinutes(hhmm) {
+  const [h,m] = hhmm.split(':').map(Number);
+  return h*60 + m;
+}
+
+function nowHHMM() {
+  const d = nowBC();
+  return `${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`;
+}
+
+function minutesToHHMM(min) {
+  return `${String(Math.floor(min/60)).padStart(2,'0')}:${String(min%60).padStart(2,'0')}`;
+}
+
 /* ─────────────────── STATE ─────────────────── */
 let state = {
-  view: 'week',           // 'week' | 'day'
-  anchorDate: today(),    // YYYY-MM-DD string
-  selectedDay: todayDow(),// 0-6 (lunes=0)
-  classes: [],            // [{id, subject, start, end, days:[], room, color, desc}]
+  view: 'week',
+  anchorDow: todayDow(),  // 0-6 (lunes=0), used in day view
+  classes: [],
   settings: {
     theme: 'dark',
     accent: '#6c63ff',
@@ -89,55 +138,6 @@ function saveSetting(key, value) {
   });
 }
 
-/* ─────────────────── DATE HELPERS ─────────────────── */
-function today() {
-  return new Date().toISOString().slice(0,10);
-}
-function todayDow() {
-  // JS Sunday=0 → our Monday=0
-  return (new Date().getDay() + 6) % 7;
-}
-function dateToYMD(d) {
-  return d.toISOString().slice(0,10);
-}
-function ymdToDate(ymd) {
-  const [y,m,d] = ymd.split('-').map(Number);
-  return new Date(y,m-1,d);
-}
-function dowOfYmd(ymd) {
-  const d = ymdToDate(ymd);
-  return (d.getDay() + 6) % 7;
-}
-// Get the Monday of the week containing ymd
-function weekStart(ymd) {
-  const d = ymdToDate(ymd);
-  const dow = (d.getDay() + 6) % 7;
-  d.setDate(d.getDate() - dow);
-  return dateToYMD(d);
-}
-function addDays(ymd, n) {
-  const d = ymdToDate(ymd);
-  d.setDate(d.getDate() + n);
-  return dateToYMD(d);
-}
-
-function fmt12(hhmm) {
-  let [h, m] = hhmm.split(':').map(Number);
-  const ampm = h >= 12 ? 'pm' : 'am';
-  h = h % 12 || 12;
-  return `${h}:${String(m).padStart(2,'0')} ${ampm}`;
-}
-
-function timeToMinutes(hhmm) {
-  const [h,m] = hhmm.split(':').map(Number);
-  return h*60 + m;
-}
-
-function nowHHMM() {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-}
-
 /* ─────────────────── THEMING ─────────────────── */
 function applyTheme(theme) {
   document.body.className = `theme-${theme}`;
@@ -155,84 +155,102 @@ function applyAccent(color) {
 }
 
 /* ─────────────────── SCHEDULE RENDERING ─────────────────── */
-function getVisibleDays() {
-  if (state.view === 'week') {
-    const ws = weekStart(state.anchorDate);
-    return Array.from({length:7}, (_,i) => addDays(ws, i));
-  } else {
-    return [state.anchorDate];
-  }
+
+// In week view: always show all 7 days (0-6, Mon-Sun) — schedule is recurring.
+// In day view: state.anchorDow (0-6) is the selected day.
+function getVisibleDows() {
+  if (state.view === 'week') return [0,1,2,3,4,5,6];
+  return [state.anchorDow];
 }
 
 function buildDateNav() {
-  const days = getVisibleDays();
-  const tod  = today();
-  const labelsEl = document.getElementById('date-labels');
+  const labelsEl   = document.getElementById('date-labels');
+  const prevBtn    = document.getElementById('prev-btn');
+  const nextBtn    = document.getElementById('next-btn');
+  const todayBtn   = document.getElementById('today-btn');
   labelsEl.innerHTML = '';
-  days.forEach(ymd => {
-    const d   = ymdToDate(ymd);
-    const dow = (d.getDay() + 6) % 7;
-    const el  = document.createElement('div');
-    el.className = 'date-label';
-    el.dataset.ymd = ymd;
-    if (ymd === tod) el.classList.add('today');
-    if (state.view === 'week') {
-      // selected = anchorDate in week view
-      if (ymd === state.anchorDate) el.classList.add('selected');
-    } else {
-      el.classList.add('selected');
-    }
-    el.innerHTML = `<span class="dl-dow">${DOW_NAMES[dow]}</span><span class="dl-num">${d.getDate()}</span>`;
-    el.addEventListener('click', () => {
-      state.anchorDate = ymd;
-      renderAll();
+
+  const todayDowVal = todayDow();
+
+  if (state.view === 'week') {
+    // Hide navigation arrows and today btn — week is always the full fixed week
+    prevBtn.style.visibility  = 'hidden';
+    nextBtn.style.visibility  = 'hidden';
+    todayBtn.style.visibility = 'hidden';
+
+    DOW_NAMES.forEach((name, dow) => {
+      const el = document.createElement('div');
+      el.className = 'date-label';
+      if (dow === todayDowVal) el.classList.add('today');
+      el.innerHTML = `<span class="dl-dow">${name}</span>`;
+      // clicking a day in week view switches to day view for that day
+      el.addEventListener('click', () => {
+        state.view     = 'day';
+        state.anchorDow = dow;
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        document.querySelector('.nav-item[data-view="day"]').classList.add('active');
+        renderAll();
+      });
+      labelsEl.appendChild(el);
     });
-    labelsEl.appendChild(el);
-  });
+
+  } else {
+    // Day view: show all 7 days as tabs, highlight selected
+    prevBtn.style.visibility  = 'visible';
+    nextBtn.style.visibility  = 'visible';
+    todayBtn.style.visibility = 'visible';
+
+    DOW_NAMES.forEach((name, dow) => {
+      const el = document.createElement('div');
+      el.className = 'date-label';
+      if (dow === todayDowVal)    el.classList.add('today');
+      if (dow === state.anchorDow) el.classList.add('selected');
+      el.innerHTML = `<span class="dl-dow">${name}</span>`;
+      el.addEventListener('click', () => {
+        state.anchorDow = dow;
+        renderAll();
+      });
+      labelsEl.appendChild(el);
+    });
+  }
 }
 
 let scheduleHeight = 0;
 
 function buildSchedule() {
-  const days = getVisibleDays();
+  const dows = getVisibleDows();
   const { rangeStart, rangeEnd } = state.settings;
   const startMin = timeToMinutes(rangeStart);
   const endMin   = timeToMinutes(rangeEnd);
   const totalMin = endMin - startMin;
 
-  const PX_PER_MIN = 3.2; // 1 hour = 192px
+  const PX_PER_MIN = 3.2;
   scheduleHeight   = totalMin * PX_PER_MIN;
 
-  // ── TIME COLUMN ──
   const timeCol      = document.getElementById('time-col');
   const daysGrid     = document.getElementById('days-grid');
   timeCol.innerHTML  = '';
   daysGrid.innerHTML = '';
 
-  // inner scroll container for time labels (synced with grid scroll)
+  // Time labels inner container
   const timeInner = document.createElement('div');
   timeInner.className = 'time-col-inner';
   timeInner.style.height = scheduleHeight + 'px';
   timeCol.appendChild(timeInner);
 
-  // Hour labels
-  for (let m = 0; m <= totalMin; m += 30) {
+  for (let m = 0; m <= totalMin; m += 60) {
     const hhmm = minutesToHHMM(startMin + m);
-    if (m % 60 === 0) {
-      const label = document.createElement('div');
-      label.className = 'time-slot-label';
-      label.style.top = (m * PX_PER_MIN) + 'px';
-      label.textContent = fmt12(hhmm);
-      timeInner.appendChild(label);
-    }
+    const label = document.createElement('div');
+    label.className = 'time-slot-label';
+    label.style.top = (m * PX_PER_MIN) + 'px';
+    label.textContent = fmt12(hhmm);
+    timeInner.appendChild(label);
   }
 
-  // ── DAYS ──
-  const todayYmd = today();
-  const nowMin   = timeToMinutes(nowHHMM());
+  const todayDowVal = todayDow();
+  const nowMin      = timeToMinutes(nowHHMM());
 
-  days.forEach(ymd => {
-    const dow    = dowOfYmd(ymd);
+  dows.forEach(dow => {
     const dayCol = document.createElement('div');
     dayCol.className = 'day-col';
     dayCol.style.minHeight = scheduleHeight + 'px';
@@ -245,16 +263,16 @@ function buildSchedule() {
       dayCol.appendChild(line);
     }
 
-    // Now line
-    if (ymd === todayYmd && nowMin >= startMin && nowMin <= endMin) {
+    // Now line — only on today's column
+    if (dow === todayDowVal && nowMin >= startMin && nowMin <= endMin) {
       const nowLine = document.createElement('div');
       nowLine.className = 'now-line';
       nowLine.style.top = ((nowMin - startMin) * PX_PER_MIN) + 'px';
-      nowLine.id = 'now-line-' + ymd;
+      nowLine.id = 'now-line-dow' + dow;
       dayCol.appendChild(nowLine);
     }
 
-    // Classes for this day
+    // Classes for this dow
     const dayClasses = state.classes.filter(c => c.days.includes(dow));
     if (dayClasses.length === 0 && state.view === 'day') {
       const es = document.createElement('div');
@@ -266,14 +284,15 @@ function buildSchedule() {
     dayClasses.forEach(cls => {
       const csMin = timeToMinutes(cls.start);
       const ceMin = timeToMinutes(cls.end);
-      if (ceMin <= startMin || csMin >= endMin) return; // outside range
+      if (ceMin <= startMin || csMin >= endMin) return;
 
       const clampedStart = Math.max(csMin, startMin);
       const clampedEnd   = Math.min(ceMin, endMin);
       const top    = (clampedStart - startMin) * PX_PER_MIN;
       const height = Math.max((clampedEnd - clampedStart) * PX_PER_MIN - 2, 24);
 
-      const isCurrent = ymd === todayYmd && nowMin >= csMin && nowMin < ceMin;
+      // Highlight if this is today's column AND time is now within class
+      const isCurrent = dow === todayDowVal && nowMin >= csMin && nowMin < ceMin;
 
       const card = document.createElement('div');
       card.className = 'class-card' + (isCurrent ? ' is-current' : '');
@@ -290,12 +309,11 @@ function buildSchedule() {
     daysGrid.appendChild(dayCol);
   });
 
-  // Sync scroll between timeCol and daysGrid
+  // Sync scroll
   daysGrid.addEventListener('scroll', () => {
     timeInner.style.transform = `translateY(-${daysGrid.scrollTop}px)`;
   }, { passive: true });
 
-  // Scroll to first class or current time
   requestAnimationFrame(() => scrollToStart(startMin, PX_PER_MIN));
 }
 
@@ -306,10 +324,6 @@ function scrollToStart(startMin, PXperMin) {
   grid.scrollTop = Math.max((targetMin - startMin) * PXperMin - 40, 0);
 }
 
-function minutesToHHMM(min) {
-  return `${String(Math.floor(min/60)).padStart(2,'0')}:${String(min%60).padStart(2,'0')}`;
-}
-
 function renderAll() {
   buildDateNav();
   buildSchedule();
@@ -318,21 +332,16 @@ function renderAll() {
 /* ─────────────────── NOW LINE AUTO-UPDATE ─────────────────── */
 setInterval(() => {
   const { rangeStart, rangeEnd } = state.settings;
-  const startMin = timeToMinutes(rangeStart);
-  const endMin   = timeToMinutes(rangeEnd);
-  const PX_PER_MIN = 3.2;
-  const nowMin = timeToMinutes(nowHHMM());
-  const todayYmd = today();
+  const startMin    = timeToMinutes(rangeStart);
+  const endMin      = timeToMinutes(rangeEnd);
+  const PX_PER_MIN  = 3.2;
+  const nowMin      = timeToMinutes(nowHHMM());
+  const todayDowVal = todayDow();
 
-  const nowLine = document.getElementById('now-line-' + todayYmd);
+  const nowLine = document.getElementById('now-line-dow' + todayDowVal);
   if (nowLine && nowMin >= startMin && nowMin <= endMin) {
     nowLine.style.top = ((nowMin - startMin) * PX_PER_MIN) + 'px';
   }
-
-  // Also update current class highlight
-  document.querySelectorAll('.class-card').forEach(card => {
-    // re-render is simpler; just rebuild
-  });
 }, 30000);
 
 /* ─────────────────── FORM MODAL ─────────────────── */
@@ -594,33 +603,29 @@ function attachEvents() {
       state.view = btn.dataset.view;
       document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      if (state.view === 'day') {
-        // anchor to today's dow in current week
-      }
+      if (state.view === 'day') state.anchorDow = todayDow();
       closeSidebar();
       renderAll();
     });
   });
 
-  // Date navigation
+  // Day navigation (prev/next cycle through days of the week, wrapping around)
   document.getElementById('prev-btn').addEventListener('click', () => {
-    const n = state.view === 'week' ? -7 : -1;
-    state.anchorDate = addDays(state.anchorDate, n);
+    state.anchorDow = (state.anchorDow + 6) % 7;
     renderAll();
   });
   document.getElementById('next-btn').addEventListener('click', () => {
-    const n = state.view === 'week' ? 7 : 1;
-    state.anchorDate = addDays(state.anchorDate, n);
+    state.anchorDow = (state.anchorDow + 1) % 7;
     renderAll();
   });
   document.getElementById('today-btn').addEventListener('click', () => {
-    state.anchorDate = today();
+    state.anchorDow = todayDow();
     renderAll();
   });
 
   // Add class
   document.getElementById('add-btn').addEventListener('click', () => {
-    const dow = state.view === 'day' ? dowOfYmd(state.anchorDate) : undefined;
+    const dow = state.view === 'day' ? state.anchorDow : undefined;
     openAddModal(dow);
   });
 

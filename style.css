@@ -204,7 +204,7 @@ body { background: var(--bg); color: var(--text); }
 .date-labels { flex: 1; display: flex; gap: 3px; overflow: hidden; }
 .date-label {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 4px 2px; border-radius: 8px; cursor: pointer;
+  padding: 6px 2px; border-radius: 8px; cursor: pointer;
   transition: background var(--transition);
   min-width: 0;
 }
@@ -212,13 +212,12 @@ body { background: var(--bg); color: var(--text); }
 .date-label.selected { background: var(--accent); }
 .date-label.today:not(.selected) { outline: 1.5px solid var(--accent); }
 .date-label .dl-dow {
-  font-size: .65rem; font-weight: 500; letter-spacing: .06em;
-  color: var(--text3); text-transform: uppercase;
+  font-family: 'Syne', sans-serif;
+  font-size: .82rem; font-weight: 700; letter-spacing: .04em;
+  color: var(--text2); text-transform: uppercase;
 }
-.date-label.selected .dl-dow, .date-label.selected .dl-num { color: #fff; }
+.date-label.selected .dl-dow { color: #fff; }
 .date-label.today:not(.selected) .dl-dow { color: var(--accent); }
-.date-label.today:not(.selected) .dl-num { color: var(--accent); font-weight: 700; }
-.date-label .dl-num { font-family: 'Syne', sans-serif; font-size: 1.05rem; font-weight: 700; }
 
 /* ─── SCHEDULE AREA ─── */
 #schedule-area {
