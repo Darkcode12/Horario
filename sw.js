@@ -8,7 +8,7 @@ const ASSETS = [
   './style.css',
   './app.js',
   './manifest.json',
-  'https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Mono:wght@300;400;500&display=swap',
+  'https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap',
 ];
 
 self.addEventListener('install', e => {
