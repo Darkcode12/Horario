@@ -1,745 +1,690 @@
-/* ══════════════════════════════════════════════════════
-   HORARIO PWA — app.js
-   ══════════════════════════════════════════════════════ */
 'use strict';
 
-/* ─────────────────── CONSTANTS ─────────────────── */
-const PRESET_COLORS = [
-  '#6c63ff','#ff6584','#43e97b','#f7971e','#00c6fb',
-  '#f953c6','#96fbc4','#f5af19','#4facfe','#fa709a'
-];
-
-const DOW_NAMES = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
-const DOW_FULL  = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-
-/* ─────────────────── DATE HELPERS (America/Tijuana) ─────────────────── */
-
-function nowBC() {
-  // Use Intl to get the correct local time in Tijuana/Baja California,
-  // which observes US Pacific DST (UTC-8 winter, UTC-7 summer).
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Tijuana',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false,
-  }).formatToParts(now);
-  const get = type => parts.find(p => p.type === type).value;
-  // Build a plain object with the local BC time components
-  return {
-    year:    parseInt(get('year')),
-    month:   parseInt(get('month')),
-    day:     parseInt(get('day')),
-    hours:   parseInt(get('hour')),
-    minutes: parseInt(get('minute')),
-    seconds: parseInt(get('second')),
-    // JS day-of-week via a Date constructed in BC local time
-    dow: (new Date(`${get('year')}-${get('month')}-${get('day')}T00:00:00`).getDay() + 6) % 7,
-  };
-}
-
-function today() {
-  const t = nowBC();
-  return `${t.year}-${String(t.month).padStart(2,'0')}-${String(t.day).padStart(2,'0')}`;
-}
-
-function todayDow() {
-  return nowBC().dow;
-}
-
-function dateToYMD(d) {
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-}
-function ymdToDate(ymd) {
-  const [y,m,d] = ymd.split('-').map(Number);
-  return new Date(y, m-1, d);
-}
-function addDays(ymd, n) {
-  const d = ymdToDate(ymd);
-  d.setDate(d.getDate() + n);
-  return dateToYMD(d);
-}
-
-function fmt12(hhmm) {
-  let [h, m] = hhmm.split(':').map(Number);
-  const ampm = h >= 12 ? 'pm' : 'am';
-  h = h % 12 || 12;
-  return `${h}:${String(m).padStart(2,'0')} ${ampm}`;
-}
-
-function timeToMinutes(hhmm) {
-  const [h,m] = hhmm.split(':').map(Number);
-  return h*60 + m;
-}
-
-function nowHHMM() {
-  const t = nowBC();
-  return `${String(t.hours).padStart(2,'0')}:${String(t.minutes).padStart(2,'0')}`;
-}
-
-function minutesToHHMM(min) {
-  return `${String(Math.floor(min/60)).padStart(2,'0')}:${String(min%60).padStart(2,'0')}`;
-}
-
-/* ─────────────────── STATE ─────────────────── */
-let state = {
-  view: 'week',
-  anchorDow: todayDow(),  // 0-6 (lunes=0), used in day view
-  classes: [],
-  settings: {
-    theme: 'dark',
-    accent: '#6c63ff',
-    rangeStart: '07:00',
-    rangeEnd: '21:00',
-    appName: 'Horario',
-  },
-  editingId: null,
+// ===== FIREBASE CONFIG =====
+const firebaseConfig = {
+  apiKey: "AIzaSyDr4cW8390CZzejR4-msKcjJ_DPYhl6DDU",
+  authDomain: "completaods.firebaseapp.com",
+  projectId: "completaods",
+  storageBucket: "completaods.firebasestorage.app",
+  messagingSenderId: "890482535912",
+  appId: "1:890482535912:web:83656cbc3f2edf7aa1885d"
 };
 
-/* ─────────────────── INDEXED DB ─────────────────── */
-let db;
-const DB_NAME = 'horarioDB';
-const DB_VER  = 1;
+// ===== STATE =====
+let games = [];
+let currentView = localStorage.getItem('completados_view') || 'grid3';
+let currentSort = localStorage.getItem('completados_sort') || 'recent';
+let sortDir = localStorage.getItem('completados_dir') || 'desc';
+let imgTab = 'url';
+let pendingImg = null;
+let detailId = null;
+let firestoreDb = null;
+let isOnline = navigator.onLine;
 
+// ===== INDEXEDDB (local backup) =====
+let db;
 function openDB() {
   return new Promise((res, rej) => {
-    const req = indexedDB.open(DB_NAME, DB_VER);
+    const req = indexedDB.open('gameshelf', 2);
     req.onupgradeneeded = e => {
       const d = e.target.result;
-      if (!d.objectStoreNames.contains('classes'))
-        d.createObjectStore('classes', { keyPath: 'id' });
-      if (!d.objectStoreNames.contains('settings'))
-        d.createObjectStore('settings', { keyPath: 'key' });
+      if (!d.objectStoreNames.contains('games')) d.createObjectStore('games', { keyPath: 'id' });
     };
     req.onsuccess = e => { db = e.target.result; res(db); };
-    req.onerror   = e => rej(e);
+    req.onerror = () => rej(req.error);
   });
 }
-
-async function loadFromDB() {
-  const classes  = await getAllFromStore('classes');
-  const settingsRows = await getAllFromStore('settings');
-  state.classes  = classes;
-  settingsRows.forEach(r => { state.settings[r.key] = r.value; });
-}
-
-function getAllFromStore(storeName) {
+function dbGetAll() {
   return new Promise((res, rej) => {
-    const tx = db.transaction(storeName, 'readonly');
-    const req = tx.objectStore(storeName).getAll();
+    const tx = db.transaction('games','readonly');
+    const req = tx.objectStore('games').getAll();
     req.onsuccess = () => res(req.result);
-    req.onerror   = () => rej(req.error);
+    req.onerror = () => rej(req.error);
   });
 }
-
-function saveClass(cls) {
+function dbPutLocal(game) {
   return new Promise((res, rej) => {
-    const tx = db.transaction('classes', 'readwrite');
-    tx.objectStore('classes').put(cls);
-    tx.oncomplete = res; tx.onerror = rej;
+    const tx = db.transaction('games','readwrite');
+    const req = tx.objectStore('games').put(game);
+    req.onsuccess = () => res();
+    req.onerror = () => rej(req.error);
   });
 }
-
-function deleteClass(id) {
+function dbDeleteLocal(id) {
   return new Promise((res, rej) => {
-    const tx = db.transaction('classes', 'readwrite');
-    tx.objectStore('classes').delete(id);
-    tx.oncomplete = res; tx.onerror = rej;
+    const tx = db.transaction('games','readwrite');
+    const req = tx.objectStore('games').delete(Number(id));
+    req.onsuccess = () => res();
+    req.onerror = () => rej(req.error);
   });
 }
 
-function saveSetting(key, value) {
-  state.settings[key] = value;
-  return new Promise((res, rej) => {
-    const tx = db.transaction('settings', 'readwrite');
-    tx.objectStore('settings').put({ key, value });
-    tx.oncomplete = res; tx.onerror = rej;
+// ===== FIRESTORE =====
+async function initFirebase() {
+  try {
+    const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
+    const { getFirestore, collection, getDocs, setDoc, deleteDoc, doc, onSnapshot } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
+    const app = initializeApp(firebaseConfig);
+    firestoreDb = getFirestore(app);
+
+    // Real-time listener — syncs changes from any device instantly
+    const colRef = collection(firestoreDb, 'games');
+    onSnapshot(colRef, snapshot => {
+      games = snapshot.docs.map(d => ({ ...d.data(), id: Number(d.id) }));
+      // Also update local IndexedDB
+      games.forEach(g => dbPutLocal(g).catch(() => {}));
+      render();
+      updateSyncStatus(true);
+    }, () => updateSyncStatus(false));
+
+    window._fsSetDoc = (id, data) => setDoc(doc(firestoreDb, 'games', String(id)), data);
+    window._fsDeleteDoc = id => deleteDoc(doc(firestoreDb, 'games', String(id)));
+    updateSyncStatus(true);
+  } catch(e) {
+    console.warn('Firebase init failed, using local only:', e);
+    updateSyncStatus(false);
+    // Fall back to IndexedDB
+    games = await dbGetAll();
+    render();
+  }
+}
+
+async function saveGame(game) {
+  await dbPutLocal(game);
+  if (window._fsSetDoc) {
+    try { await window._fsSetDoc(game.id, game); } catch(e) { console.warn('Firestore save failed', e); }
+  }
+}
+
+async function deleteGame(id) {
+  await dbDeleteLocal(id);
+  if (window._fsDeleteDoc) {
+    try { await window._fsDeleteDoc(id); } catch(e) { console.warn('Firestore delete failed', e); }
+  }
+}
+
+function updateSyncStatus(online) {
+  const el = document.getElementById('syncStatus');
+  if (!el) return;
+  el.textContent = online ? '☁ Sincronizado' : '⚠ Sin conexión';
+  el.style.color = online ? 'var(--accent)' : '#f59e0b';
+}
+
+// ===== SORT LABELS =====
+const sortLabels = {
+  recent: { asc: 'Antiguos ↑', desc: 'Recientes ↓' },
+  alpha:  { asc: 'A–Z ↑',      desc: 'Z–A ↓' }
+};
+
+function updateSortBtnLabels() {
+  document.querySelectorAll('.sort-btn').forEach(btn => {
+    const s = btn.dataset.sort;
+    if (s === currentSort) {
+      btn.textContent = sortLabels[s][sortDir];
+      btn.dataset.dir = sortDir;
+    } else {
+      const defaultDir = s === 'recent' ? 'desc' : 'asc';
+      btn.textContent = sortLabels[s][defaultDir];
+      btn.dataset.dir = defaultDir;
+    }
   });
 }
 
-/* ─────────────────── THEMING ─────────────────── */
-function applyTheme(theme) {
-  document.body.className = `theme-${theme}`;
-  const meta = document.getElementById('theme-meta');
-  meta.content = theme === 'dark' ? '#0f0f12' : '#f4f4f8';
+// ===== RENDER =====
+function render() {
+  const col = document.getElementById('collection');
+  const empty = document.getElementById('emptyState');
+  const count = document.getElementById('gameCount');
+
+  count.textContent = games.length === 1 ? '1 juego' : `${games.length} juegos`;
+
+  let list = [...games];
+  if (currentSort === 'alpha') {
+    list.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+    if (sortDir === 'desc') list.reverse();
+  } else {
+    list.sort((a, b) => (b.customDate || b.id) - (a.customDate || a.id));
+    if (sortDir === 'asc') list.reverse();
+  }
+
+  if (list.length === 0) {
+    col.innerHTML = ''; col.className = '';
+    empty.classList.add('show'); return;
+  }
+  empty.classList.remove('show');
+  col.className = currentView === 'list' ? 'view-list' : currentView === 'grid3' ? 'view-grid3' : 'view-grid';
+
+  col.innerHTML = list.map((g, i) => {
+    const coverHtml = g.img
+      ? `<img src="${g.img}" alt="${esc(g.name)}" loading="lazy" onerror="this.style.display='none'">`
+      : '🎮';
+    if (currentView === 'list') {
+      return `<div class="card-list" data-id="${g.id}" style="animation-delay:${Math.min(i*0.03,0.3)}s">
+        <div class="cover-thumb">${coverHtml}</div>
+        <div class="list-info"><div class="list-name">${esc(g.name)}</div></div>
+        <span class="list-arrow">›</span>
+      </div>`;
+    } else {
+      return `<div class="card-grid" data-id="${g.id}" style="animation-delay:${Math.min(i*0.03,0.3)}s">
+        <div class="cover">${coverHtml}</div>
+        <div class="card-label">${esc(g.name)}</div>
+      </div>`;
+    }
+  }).join('');
+
+  col.querySelectorAll('[data-id]').forEach(el => {
+    el.addEventListener('click', () => openDetail(el.dataset.id));
+  });
 }
+
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+// ===== ADD MODAL =====
+function openAdd() {
+  resetAddForm();
+  document.getElementById('addOverlay').classList.add('open');
+  setTimeout(() => document.getElementById('inp-name').focus(), 350);
+}
+function closeAdd() {
+  document.getElementById('addOverlay').classList.remove('open');
+}
+function resetAddForm() {
+  document.getElementById('inp-name').value = '';
+  document.getElementById('inp-url').value = '';
+  document.getElementById('file-label').textContent = 'Toca para elegir imagen';
+  document.getElementById('img-preview-wrap').style.display = 'none';
+  document.getElementById('img-preview').src = '';
+  pendingImg = null;
+  setTab('url', document.querySelector('.itab[data-tab="url"]'));
+}
+
+function setTab(tab, el) {
+  imgTab = tab;
+  document.querySelectorAll('.itab').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('tab-url').style.display  = tab === 'url'  ? '' : 'none';
+  document.getElementById('tab-file').style.display = tab === 'file' ? '' : 'none';
+}
+
+document.getElementById('inp-url').addEventListener('input', e => {
+  const url = e.target.value.trim();
+  if (url) { showPreview(url); pendingImg = { src: url, type: 'url' }; }
+  else { hidePreview(); pendingImg = null; }
+});
+
+document.getElementById('inp-file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    pendingImg = { src: ev.target.result, type: 'base64' };
+    showPreview(ev.target.result);
+    document.getElementById('file-label').textContent = file.name;
+  };
+  reader.readAsDataURL(file);
+});
+
+function showPreview(src) {
+  document.getElementById('img-preview').src = src;
+  document.getElementById('img-preview-wrap').style.display = 'flex';
+}
+function hidePreview() {
+  document.getElementById('img-preview-wrap').style.display = 'none';
+}
+
+document.getElementById('btnClearImg').addEventListener('click', () => {
+  pendingImg = null; hidePreview();
+  document.getElementById('inp-url').value = '';
+  document.getElementById('file-label').textContent = 'Toca para elegir imagen';
+});
+
+document.getElementById('btnSave').addEventListener('click', async () => {
+  const name = document.getElementById('inp-name').value.trim();
+  if (!name) { document.getElementById('inp-name').focus(); return; }
+  const game = { id: Date.now(), name, img: pendingImg?.src || null };
+  games.push(game);
+  await saveGame(game);
+  render(); closeAdd();
+});
+
+document.getElementById('inp-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btnSave').click();
+});
+
+// ===== DETAIL MODAL =====
+function openDetail(id) {
+  const g = games.find(x => x.id == id);
+  if (!g) return;
+  detailId = id;
+  document.getElementById('detail-cover').innerHTML = g.img ? `<img src="${g.img}" alt="${esc(g.name)}">` : '🎮';
+  document.getElementById('detail-name').textContent = g.name;
+  updateDetailDate(g);
+  document.getElementById('detailOverlay').classList.add('open');
+}
+function closeDetail() {
+  document.getElementById('detailOverlay').classList.remove('open');
+  detailId = null;
+}
+
+function updateDetailDate(g) {
+  const ts = g.customDate || g.id;
+  document.getElementById('detail-date-text').textContent = new Date(ts).toLocaleString('es-MX', {
+    day: 'numeric', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  });
+}
+
+document.getElementById('detail-date').addEventListener('click', () => {
+  const g = games.find(x => x.id == detailId);
+  if (!g) return;
+  const d = new Date(g.customDate || g.id);
+  document.getElementById('d-day').value   = d.getDate();
+  document.getElementById('d-month').value = d.getMonth() + 1;
+  document.getElementById('d-year').value  = d.getFullYear();
+  document.getElementById('d-hour').value  = d.getHours();
+  document.getElementById('d-min').value   = d.getMinutes();
+  document.getElementById('d-sec').value   = d.getSeconds();
+  document.getElementById('dateOverlay').classList.add('open');
+});
+
+document.getElementById('btnSaveDate').addEventListener('click', async () => {
+  const g = games.find(x => x.id == detailId);
+  if (!g) return;
+  g.customDate = new Date(
+    parseInt(document.getElementById('d-year').value)  || new Date().getFullYear(),
+    (parseInt(document.getElementById('d-month').value) || 1) - 1,
+    parseInt(document.getElementById('d-day').value)   || 1,
+    parseInt(document.getElementById('d-hour').value)  || 0,
+    parseInt(document.getElementById('d-min').value)   || 0,
+    parseInt(document.getElementById('d-sec').value)   || 0
+  ).getTime();
+  await saveGame(g);
+  render(); updateDetailDate(g);
+  document.getElementById('dateOverlay').classList.remove('open');
+});
+
+document.getElementById('btnDelete').addEventListener('click', async () => {
+  if (!detailId) return;
+  const id = detailId;
+  games = games.filter(g => g.id != id);
+  await deleteGame(Number(id));
+  render(); closeDetail();
+});
+
+// ===== EDIT NAME =====
+document.getElementById('btnEdit').addEventListener('click', () => {
+  const g = games.find(x => x.id == detailId);
+  if (!g) return;
+  document.getElementById('inp-edit-name').value = g.name;
+  document.getElementById('editOverlay').classList.add('open');
+  setTimeout(() => document.getElementById('inp-edit-name').focus(), 350);
+});
+
+document.getElementById('btnSaveEdit').addEventListener('click', async () => {
+  const name = document.getElementById('inp-edit-name').value.trim();
+  if (!name) return;
+  const g = games.find(x => x.id == detailId);
+  if (g) { g.name = name; await saveGame(g); render(); }
+  document.getElementById('editOverlay').classList.remove('open');
+  document.getElementById('detail-name').textContent = name;
+});
+
+document.getElementById('inp-edit-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('btnSaveEdit').click();
+});
+
+// ===== EDIT IMAGE =====
+function setEditImgTab(tab, el) {
+  document.querySelectorAll('.edit-itab').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('edit-tab-url').style.display  = tab === 'url'  ? '' : 'none';
+  document.getElementById('edit-tab-file').style.display = tab === 'file' ? '' : 'none';
+}
+document.querySelectorAll('.edit-itab').forEach(btn => {
+  btn.addEventListener('click', () => setEditImgTab(btn.dataset.tab, btn));
+});
+
+document.getElementById('btnEditImg').addEventListener('click', () => {
+  const g = games.find(x => x.id == detailId);
+  if (!g) return;
+  document.getElementById('inp-edit-img-url').value = (g.img && !g.img.startsWith('data:')) ? g.img : '';
+  document.getElementById('edit-img-preview-wrap').style.display = 'none';
+  document.getElementById('edit-img-preview').src = '';
+  document.getElementById('edit-file-label').textContent = 'Toca para elegir imagen';
+  setEditImgTab('url', document.querySelector('.edit-itab[data-tab="url"]'));
+  document.getElementById('editImgOverlay').classList.add('open');
+});
+
+document.getElementById('inp-edit-img-url').addEventListener('input', e => {
+  const url = e.target.value.trim();
+  const wrap = document.getElementById('edit-img-preview-wrap');
+  if (url) { document.getElementById('edit-img-preview').src = url; wrap.style.display = 'flex'; }
+  else { wrap.style.display = 'none'; }
+});
+
+document.getElementById('inp-edit-img-file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    document.getElementById('edit-img-preview').src = ev.target.result;
+    document.getElementById('edit-img-preview-wrap').style.display = 'flex';
+    document.getElementById('edit-file-label').textContent = file.name;
+  };
+  reader.readAsDataURL(file);
+});
+
+document.getElementById('btnSaveEditImg').addEventListener('click', async () => {
+  const g = games.find(x => x.id == detailId);
+  if (!g) return;
+  const tab = document.querySelector('.edit-itab.active')?.dataset.tab;
+  if (tab === 'url') {
+    g.img = document.getElementById('inp-edit-img-url').value.trim() || null;
+  } else {
+    const src = document.getElementById('edit-img-preview').src;
+    g.img = (src && src !== window.location.href) ? src : null;
+  }
+  await saveGame(g);
+  render();
+  document.getElementById('detail-cover').innerHTML = g.img ? `<img src="${g.img}" alt="${esc(g.name)}">` : '🎮';
+  document.getElementById('editImgOverlay').classList.remove('open');
+});
+
+document.getElementById('btnRemoveImg').addEventListener('click', async () => {
+  const g = games.find(x => x.id == detailId);
+  if (!g) return;
+  g.img = null;
+  await saveGame(g);
+  render();
+  document.getElementById('detail-cover').innerHTML = '🎮';
+  document.getElementById('editImgOverlay').classList.remove('open');
+});
+
+// ===== OVERLAY CLOSE ON BACKDROP =====
+['addOverlay','detailOverlay','editOverlay','dateOverlay','editImgOverlay'].forEach(id => {
+  document.getElementById(id).addEventListener('click', e => {
+    if (e.target.id === id) {
+      if (id === 'addOverlay') closeAdd();
+      else if (id === 'detailOverlay') closeDetail();
+      else document.getElementById(id).classList.remove('open');
+    }
+  });
+});
+
+// ===== VIEW TOGGLE =====
+document.querySelectorAll('.view-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentView = btn.dataset.view;
+    localStorage.setItem('completados_view', currentView);
+    document.querySelectorAll('.view-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    render();
+  });
+});
+
+// ===== SORT =====
+document.querySelectorAll('.sort-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.sort === currentSort) {
+      sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      currentSort = btn.dataset.sort;
+      sortDir = btn.dataset.sort === 'recent' ? 'desc' : 'asc';
+    }
+    localStorage.setItem('completados_sort', currentSort);
+    localStorage.setItem('completados_dir', sortDir);
+    document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    updateSortBtnLabels();
+    render();
+  });
+});
+
+document.querySelectorAll('.itab').forEach(btn => {
+  btn.addEventListener('click', () => setTab(btn.dataset.tab, btn));
+});
+
+document.getElementById('btnAdd').addEventListener('click', openAdd);
+
+// ===== SETTINGS =====
+const ACCENT_PRESETS = [
+  '#e8ff47','#ff4757','#ff6b35','#ffd32a','#2ed573',
+  '#1e90ff','#a55eea','#ff6eb4','#00d2d3','#ff9f43','#ffffff','#c8c8c8'
+];
+let currentAccent = localStorage.getItem('completados_accent') || '#e8ff47';
 
 function applyAccent(color) {
   document.documentElement.style.setProperty('--accent', color);
-  // Compute glow
-  const r = parseInt(color.slice(1,3),16);
-  const g = parseInt(color.slice(3,5),16);
-  const b = parseInt(color.slice(5,7),16);
-  document.documentElement.style.setProperty('--accent-glow', `rgba(${r},${g},${b},.35)`);
+  currentAccent = color;
 }
 
-/* ─────────────────── SCHEDULE RENDERING ─────────────────── */
-
-// In week view: always show all 7 days (0-6, Mon-Sun) — schedule is recurring.
-// In day view: state.anchorDow (0-6) is the selected day.
-function getVisibleDows() {
-  if (state.view === 'week') return [0,1,2,3,4,5,6];
-  return [state.anchorDow];
-}
-
-function buildDateNav() {
-  const labelsEl   = document.getElementById('date-labels');
-  const prevBtn    = document.getElementById('prev-btn');
-  const nextBtn    = document.getElementById('next-btn');
-  const todayBtn   = document.getElementById('today-btn');
-  labelsEl.innerHTML = '';
-
-  const todayDowVal = todayDow();
-
-  if (state.view === 'week') {
-    // Hide navigation arrows and today btn — week is always the full fixed week
-    prevBtn.style.visibility  = 'hidden';
-    nextBtn.style.visibility  = 'hidden';
-    todayBtn.style.visibility = 'hidden';
-
-    DOW_NAMES.forEach((name, dow) => {
-      const el = document.createElement('div');
-      el.className = 'date-label';
-      if (dow === todayDowVal) el.classList.add('today');
-      el.innerHTML = `<span class="dl-dow">${name}</span>`;
-      // clicking a day in week view switches to day view for that day
-      el.addEventListener('click', () => {
-        state.view     = 'day';
-        state.anchorDow = dow;
-        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-        document.querySelector('.nav-item[data-view="day"]').classList.add('active');
-        renderAll();
-      });
-      labelsEl.appendChild(el);
+function buildColorGrid() {
+  const grid = document.getElementById('colorGrid');
+  grid.innerHTML = ACCENT_PRESETS.map(c => `
+    <div class="color-swatch ${c === currentAccent ? 'selected' : ''}" style="background:${c}" data-color="${c}"></div>
+  `).join('');
+  grid.querySelectorAll('.color-swatch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      grid.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+      document.getElementById('inp-custom-color').value = sw.dataset.color;
+      applyAccent(sw.dataset.color);
     });
-
-  } else {
-    // Day view: show all 7 days as tabs, highlight selected
-    prevBtn.style.visibility  = 'visible';
-    nextBtn.style.visibility  = 'visible';
-    todayBtn.style.visibility = 'visible';
-
-    DOW_NAMES.forEach((name, dow) => {
-      const el = document.createElement('div');
-      el.className = 'date-label';
-      if (dow === todayDowVal)    el.classList.add('today');
-      if (dow === state.anchorDow) el.classList.add('selected');
-      el.innerHTML = `<span class="dl-dow">${name}</span>`;
-      el.addEventListener('click', () => {
-        state.anchorDow = dow;
-        renderAll();
-      });
-      labelsEl.appendChild(el);
-    });
-  }
-}
-
-let scheduleHeight = 0;
-
-function buildSchedule() {
-  const dows = getVisibleDows();
-  const { rangeStart, rangeEnd } = state.settings;
-  const startMin = timeToMinutes(rangeStart);
-  const endMin   = timeToMinutes(rangeEnd);
-  const totalMin = endMin - startMin;
-
-  const PX_PER_MIN = 3.2;
-  scheduleHeight   = totalMin * PX_PER_MIN;
-
-  const timeCol      = document.getElementById('time-col');
-  const daysGrid     = document.getElementById('days-grid');
-  timeCol.innerHTML  = '';
-  daysGrid.innerHTML = '';
-
-  // Time labels inner container
-  const timeInner = document.createElement('div');
-  timeInner.className = 'time-col-inner';
-  timeInner.style.height = scheduleHeight + 'px';
-  timeCol.appendChild(timeInner);
-
-  for (let m = 0; m <= totalMin; m += 60) {
-    const hhmm = minutesToHHMM(startMin + m);
-    const label = document.createElement('div');
-    label.className = 'time-slot-label';
-    label.style.top = (m * PX_PER_MIN) + 'px';
-    label.textContent = fmt12(hhmm);
-    timeInner.appendChild(label);
-  }
-
-  const todayDowVal = todayDow();
-  const nowMin      = timeToMinutes(nowHHMM());
-
-  dows.forEach(dow => {
-    const dayCol = document.createElement('div');
-    dayCol.className = 'day-col';
-    dayCol.style.minHeight = scheduleHeight + 'px';
-
-    // Hour/half-hour lines
-    for (let m = 0; m <= totalMin; m += 30) {
-      const line = document.createElement('div');
-      line.className = 'hour-line' + (m % 60 !== 0 ? ' half' : '');
-      line.style.top = (m * PX_PER_MIN) + 'px';
-      dayCol.appendChild(line);
-    }
-
-    // Now line — only on today's column
-    if (dow === todayDowVal && nowMin >= startMin && nowMin <= endMin) {
-      const nowLine = document.createElement('div');
-      nowLine.className = 'now-line';
-      nowLine.style.top = ((nowMin - startMin) * PX_PER_MIN) + 'px';
-      nowLine.id = 'now-line-dow' + dow;
-      dayCol.appendChild(nowLine);
-    }
-
-    // Classes for this dow
-    const dayClasses = state.classes.filter(c => c.days.includes(dow));
-    if (dayClasses.length === 0 && state.view === 'day') {
-      const es = document.createElement('div');
-      es.className = 'empty-state';
-      es.innerHTML = `<span class="es-icon">📭</span><p>Sin clases para este día</p>`;
-      dayCol.appendChild(es);
-    }
-
-    dayClasses.forEach(cls => {
-      const csMin = timeToMinutes(cls.start);
-      const ceMin = timeToMinutes(cls.end);
-      if (ceMin <= startMin || csMin >= endMin) return;
-
-      const clampedStart = Math.max(csMin, startMin);
-      const clampedEnd   = Math.min(ceMin, endMin);
-      const top    = (clampedStart - startMin) * PX_PER_MIN;
-      const height = Math.max((clampedEnd - clampedStart) * PX_PER_MIN - 2, 24);
-
-      // Highlight if this is today's column AND time is now within class
-      const isCurrent = dow === todayDowVal && nowMin >= csMin && nowMin < ceMin;
-
-      const card = document.createElement('div');
-      card.className = 'class-card' + (isCurrent ? ' is-current' : '');
-      card.style.cssText = `top:${top}px; height:${height}px; background:${cls.color}dd;`;
-      card.innerHTML = `
-        <div class="card-time">${fmt12(cls.start)} – ${fmt12(cls.end)}</div>
-        <div class="card-subject">${escHtml(cls.subject)}</div>
-        <div class="card-room">${escHtml(cls.room)}</div>
-      `;
-      card.addEventListener('click', () => openDetail(cls));
-      dayCol.appendChild(card);
-    });
-
-    daysGrid.appendChild(dayCol);
   });
-
-  // Sync scroll
-  daysGrid.addEventListener('scroll', () => {
-    timeInner.style.transform = `translateY(-${daysGrid.scrollTop}px)`;
-  }, { passive: true });
-
-  requestAnimationFrame(() => scrollToStart(startMin, PX_PER_MIN));
 }
 
-function scrollToStart(startMin, PXperMin) {
-  const nowMin = timeToMinutes(nowHHMM());
-  const grid   = document.getElementById('days-grid');
-  const targetMin = Math.max(nowMin - 60, startMin);
-  grid.scrollTop = Math.max((targetMin - startMin) * PXperMin - 40, 0);
+function openSettings() {
+  document.getElementById('inp-app-name').value = localStorage.getItem('completados_appname') || '';
+  document.getElementById('inp-custom-color').value = currentAccent;
+  buildColorGrid();
+  document.getElementById('settingsOverlay').classList.add('open');
 }
 
-function renderAll() {
-  buildDateNav();
-  buildSchedule();
+document.getElementById('inp-custom-color').addEventListener('input', e => {
+  applyAccent(e.target.value);
+  document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+});
+
+document.getElementById('btnSaveSettings').addEventListener('click', () => {
+  const name = document.getElementById('inp-app-name').value.trim();
+  const displayName = name || 'Completados';
+  localStorage.setItem('completados_appname', name);
+  localStorage.setItem('completados_accent', currentAccent);
+  document.querySelector('.app-name').textContent = displayName;
+  document.querySelector('.splash-name').textContent = displayName;
+  document.title = displayName;
+  document.getElementById('settingsOverlay').classList.remove('open');
+});
+
+document.getElementById('btnSettings').addEventListener('click', openSettings);
+document.getElementById('settingsOverlay').addEventListener('click', e => {
+  if (e.target.id === 'settingsOverlay') document.getElementById('settingsOverlay').classList.remove('open');
+});
+
+// ===== BACKUP =====
+function showHint(msg, type = 'ok') {
+  const el = document.getElementById('backupHint');
+  el.textContent = msg;
+  el.className = `backup-hint ${type}`;
+  setTimeout(() => { el.textContent = ''; el.className = 'backup-hint'; }, 3500);
 }
 
-/* ─────────────────── NOW LINE AUTO-UPDATE ─────────────────── */
-setInterval(() => {
-  const { rangeStart, rangeEnd } = state.settings;
-  const startMin    = timeToMinutes(rangeStart);
-  const endMin      = timeToMinutes(rangeEnd);
-  const PX_PER_MIN  = 3.2;
-  const nowMin      = timeToMinutes(nowHHMM());
-  const todayDowVal = todayDow();
-
-  const nowLine = document.getElementById('now-line-dow' + todayDowVal);
-  if (nowLine && nowMin >= startMin && nowMin <= endMin) {
-    nowLine.style.top = ((nowMin - startMin) * PX_PER_MIN) + 'px';
-  }
-}, 30000);
-
-/* ─────────────────── FORM MODAL ─────────────────── */
-function openAddModal(prefillDow) {
-  state.editingId = null;
-  document.getElementById('modal-title').textContent = 'Nueva clase';
-  document.getElementById('delete-btn').classList.add('hidden');
-  document.getElementById('f-subject').value = '';
-  document.getElementById('f-start').value   = '08:00';
-  document.getElementById('f-end').value     = '09:30';
-  document.getElementById('f-room').value    = '';
-  document.getElementById('f-desc').value    = '';
-  document.getElementById('f-color').value   = PRESET_COLORS[0];
-  selectPresetColor(PRESET_COLORS[0]);
-
-  document.querySelectorAll('.day-tag').forEach(btn => {
-    const d = parseInt(btn.dataset.day);
-    if (prefillDow !== undefined) {
-      btn.classList.toggle('selected', d === prefillDow);
-    } else {
-      btn.classList.remove('selected');
-    }
-  });
-
-  document.getElementById('class-modal').classList.remove('hidden');
-  document.getElementById('f-subject').focus();
-}
-
-function openEditModal(cls) {
-  state.editingId = cls.id;
-  document.getElementById('modal-title').textContent = 'Editar clase';
-  document.getElementById('delete-btn').classList.remove('hidden');
-  document.getElementById('f-subject').value = cls.subject;
-  document.getElementById('f-start').value   = cls.start;
-  document.getElementById('f-end').value     = cls.end;
-  document.getElementById('f-room').value    = cls.room;
-  document.getElementById('f-desc').value    = cls.desc || '';
-  document.getElementById('f-color').value   = cls.color;
-  selectPresetColor(cls.color);
-
-  document.querySelectorAll('.day-tag').forEach(btn => {
-    btn.classList.toggle('selected', cls.days.includes(parseInt(btn.dataset.day)));
-  });
-
-  document.getElementById('class-modal').classList.remove('hidden');
-}
-
-function closeModal() {
-  document.getElementById('class-modal').classList.add('hidden');
-}
-
-async function saveClassFromForm() {
-  const subject = document.getElementById('f-subject').value.trim();
-  const start   = document.getElementById('f-start').value;
-  const end     = document.getElementById('f-end').value;
-  const room    = document.getElementById('f-room').value.trim();
-  const desc    = document.getElementById('f-desc').value.trim();
-  const color   = document.getElementById('f-color').value;
-  const days    = [...document.querySelectorAll('.day-tag.selected')].map(b => parseInt(b.dataset.day));
-
-  if (!subject || !start || !end || !room || days.length === 0) {
-    shake(document.querySelector('.modal-box'));
-    return;
-  }
-  if (timeToMinutes(end) <= timeToMinutes(start)) {
-    shake(document.getElementById('f-end'));
-    return;
-  }
-
-  const cls = {
-    id: state.editingId || crypto.randomUUID(),
-    subject, start, end, room, desc, color, days
+document.getElementById('btnExport').addEventListener('click', () => {
+  if (games.length === 0) { showHint('No hay juegos para exportar', 'err'); return; }
+  const data = {
+    version: 2, exportedAt: new Date().toISOString(),
+    appName: localStorage.getItem('completados_appname') || '',
+    accent: currentAccent, games
   };
-
-  await saveClass(cls);
-  if (state.editingId) {
-    state.classes = state.classes.map(c => c.id === cls.id ? cls : c);
-  } else {
-    state.classes.push(cls);
-  }
-  closeModal();
-  renderAll();
-}
-
-async function deleteCurrentClass() {
-  if (!state.editingId) return;
-  if (!confirm('¿Eliminar esta clase?')) return;
-  await deleteClass(state.editingId);
-  state.classes = state.classes.filter(c => c.id !== state.editingId);
-  closeModal();
-  renderAll();
-}
-
-/* ─────────────────── DETAIL MODAL ─────────────────── */
-let detailCurrentCls = null;
-
-function openDetail(cls) {
-  detailCurrentCls = cls;
-  document.getElementById('detail-color-bar').style.background = cls.color;
-  document.getElementById('detail-subject').textContent = cls.subject;
-  document.getElementById('detail-time').textContent = `${fmt12(cls.start)} – ${fmt12(cls.end)}`;
-  document.getElementById('detail-room').textContent  = cls.room;
-  const descRow = document.getElementById('detail-desc-row');
-  if (cls.desc) {
-    document.getElementById('detail-desc').textContent = cls.desc;
-    descRow.style.display = 'flex';
-  } else {
-    descRow.style.display = 'none';
-  }
-  document.getElementById('detail-modal').classList.remove('hidden');
-}
-
-/* ─────────────────── PRESET COLORS UI ─────────────────── */
-function buildPresetColors() {
-  const container = document.getElementById('preset-colors');
-  PRESET_COLORS.forEach(c => {
-    const dot = document.createElement('div');
-    dot.className = 'color-dot';
-    dot.style.background = c;
-    dot.dataset.color = c;
-    dot.addEventListener('click', () => {
-      document.getElementById('f-color').value = c;
-      selectPresetColor(c);
-    });
-    container.appendChild(dot);
-  });
-}
-
-function selectPresetColor(color) {
-  document.querySelectorAll('.color-dot').forEach(dot => {
-    dot.classList.toggle('selected', dot.dataset.color === color);
-  });
-}
-
-/* ─────────────────── SIDEBAR ─────────────────── */
-function openSidebar() {
-  document.getElementById('sidebar').classList.add('open');
-  document.getElementById('sidebar-overlay').classList.add('show');
-}
-function closeSidebar() {
-  document.getElementById('sidebar').classList.remove('open');
-  document.getElementById('sidebar-overlay').classList.remove('show');
-}
-
-/* ─────────────────── EXPORT / IMPORT ─────────────────── */
-function exportBackup() {
-  const data = { classes: state.classes, settings: state.settings };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
   a.href = url;
-  a.download = `horario-backup-${today()}.json`;
+  a.download = `completados-backup-${new Date().toISOString().slice(0,10)}.json`;
   a.click();
   URL.revokeObjectURL(url);
-}
+  showHint(`✓ ${games.length} juegos exportados`);
+});
 
-async function importBackup(file) {
-  try {
-    const text = await file.text();
-    const data = JSON.parse(text);
-    if (!Array.isArray(data.classes)) throw new Error('Formato inválido');
+document.getElementById('btnImport').addEventListener('click', () => {
+  document.getElementById('inp-backup-file').value = '';
+  document.getElementById('inp-backup-file').click();
+});
 
-    // Clear existing
-    const tx = db.transaction(['classes','settings'], 'readwrite');
-    await clearStore(tx, 'classes');
-    await clearStore(tx, 'settings');
-    await tx.done?.catch(()=>{});
-
-    for (const cls of data.classes) await saveClass(cls);
-    if (data.settings) {
-      for (const [key, value] of Object.entries(data.settings)) {
-        await saveSetting(key, value);
+document.getElementById('inp-backup-file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!data.games || !Array.isArray(data.games)) throw new Error();
+      const existingIds = new Set(games.map(g => g.id));
+      const newGames = data.games.filter(g => !existingIds.has(g.id));
+      for (const g of newGames) { games.push(g); await saveGame(g); }
+      render();
+      if (data.accent) { applyAccent(data.accent); localStorage.setItem('completados_accent', data.accent); }
+      if (data.appName) {
+        localStorage.setItem('completados_appname', data.appName);
+        document.querySelector('.app-name').textContent = data.appName || 'Completados';
+        document.title = data.appName || 'Completados';
       }
-    }
+      showHint(`✓ ${newGames.length} juegos importados`);
+    } catch { showHint('Error: archivo no válido', 'err'); }
+  };
+  reader.readAsText(file);
+});
 
-    state.classes  = data.classes;
-    state.settings = { ...state.settings, ...(data.settings || {}) };
-    applyTheme(state.settings.theme);
-    applyAccent(state.settings.accent);
-    document.getElementById('app-name-input').value  = state.settings.appName || 'Horario';
-    document.getElementById('header-title').textContent = state.settings.appName || 'Horario';
-    document.getElementById('accent-color-input').value = state.settings.accent || '#6c63ff';
-    document.getElementById('range-start').value = state.settings.rangeStart || '07:00';
-    document.getElementById('range-end').value   = state.settings.rangeEnd   || '21:00';
-    renderAll();
-    alert('Backup importado correctamente.');
-  } catch(e) {
-    alert('Error al importar: ' + e.message);
+// ===== COMPARE BACKUP =====
+document.getElementById('btnCompare').addEventListener('click', () => {
+  document.getElementById('inp-compare-file').value = '';
+  document.getElementById('inp-compare-file').click();
+});
+
+document.getElementById('inp-compare-file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (!data.games || !Array.isArray(data.games)) throw new Error();
+      showCompareResults(data.games);
+    } catch { showHint('Error: archivo no válido', 'err'); }
+  };
+  reader.readAsText(file);
+});
+
+function showCompareResults(backupGames) {
+  const currentNames = new Set(games.map(g => g.name.trim().toLowerCase()));
+  const backupNames  = new Set(backupGames.map(g => g.name.trim().toLowerCase()));
+
+  // In backup but NOT in current collection
+  const missing = backupGames.filter(g => !currentNames.has(g.name.trim().toLowerCase()));
+  // In current but NOT in backup
+  const extra   = games.filter(g => !backupNames.has(g.name.trim().toLowerCase()));
+  // In both
+  const matched = games.length - extra.length;
+
+  let html = `<div class="compare-summary">
+    Backup: <strong>${backupGames.length}</strong> juegos &nbsp;·&nbsp;
+    Colección actual: <strong>${games.length}</strong> juegos
+  </div>`;
+
+  if (missing.length === 0 && extra.length === 0) {
+    html += `<div class="compare-item" style="justify-content:center;color:#22c55e;font-weight:600">
+      ✅ Tu colección está completa, no falta nada
+    </div>`;
   }
-}
 
-function clearStore(tx, storeName) {
-  return new Promise((res, rej) => {
-    const req = tx.objectStore(storeName).clear();
-    req.onsuccess = res; req.onerror = rej;
-  });
-}
-
-/* ─────────────────── UTILS ─────────────────── */
-function escHtml(str) {
-  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-}
-
-function shake(el) {
-  el.style.animation = 'none';
-  el.offsetHeight; // reflow
-  el.style.animation = 'shake .3s ease';
-  const style = document.createElement('style');
-  if (!document.getElementById('shake-style')) {
-    style.id = 'shake-style';
-    style.textContent = `@keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }`;
-    document.head.appendChild(style);
+  if (missing.length > 0) {
+    html += `<div class="compare-section">
+      <div class="compare-section-title compare-title-missing">
+        ❌ Faltan en tu colección (${missing.length})
+      </div>
+      ${missing.map(g => `<div class="compare-item">
+        <span class="compare-item-icon">🎮</span>${esc(g.name)}
+      </div>`).join('')}
+      <button class="btn-add-missing" id="btnAddMissing">
+        ➕ Agregar los ${missing.length} juegos faltantes
+      </button>
+    </div>`;
   }
-  setTimeout(() => el.style.animation = '', 400);
-}
 
-/* ─────────────────── BOOT ─────────────────── */
-async function boot() {
-  await openDB();
-  await loadFromDB();
+  if (extra.length > 0) {
+    html += `<div class="compare-section">
+      <div class="compare-section-title compare-title-extra">
+        🟡 Tienes estos pero no están en el backup (${extra.length})
+      </div>
+      ${extra.map(g => `<div class="compare-item">
+        <span class="compare-item-icon">🎮</span>${esc(g.name)}
+      </div>`).join('')}
+    </div>`;
+  }
 
-  // Apply saved settings
-  applyTheme(state.settings.theme || 'dark');
-  applyAccent(state.settings.accent || '#6c63ff');
+  html += `<div class="compare-section">
+    <div class="compare-section-title compare-title-ok">
+      ✅ Coinciden (${matched})
+    </div>
+  </div>`;
 
-  const savedName = state.settings.appName || 'Horario';
-  document.getElementById('app-name-input').value     = savedName;
-  document.getElementById('header-title').textContent = savedName;
-  document.getElementById('splash-name').textContent  = savedName;
-  document.getElementById('accent-color-input').value = state.settings.accent || '#6c63ff';
-  document.getElementById('range-start').value = state.settings.rangeStart || '07:00';
-  document.getElementById('range-end').value   = state.settings.rangeEnd   || '21:00';
+  document.getElementById('compareBody').innerHTML = html;
+  document.getElementById('compareOverlay').classList.add('open');
 
-  // Theme toggle buttons
-  const isDark = (state.settings.theme || 'dark') === 'dark';
-  document.getElementById('theme-dark-btn').classList.toggle('active', isDark);
-  document.getElementById('theme-light-btn').classList.toggle('active', !isDark);
-
-  buildPresetColors();
-  renderAll();
-
-  // Hide splash
-  setTimeout(() => {
-    document.getElementById('splash').classList.add('hidden');
-  }, 800);
-
-  attachEvents();
-}
-
-function attachEvents() {
-  // Sidebar
-  document.getElementById('menu-btn').addEventListener('click', openSidebar);
-  document.getElementById('sidebar-close').addEventListener('click', closeSidebar);
-  document.getElementById('sidebar-overlay').addEventListener('click', closeSidebar);
-
-  // View toggle
-  document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.view = btn.dataset.view;
-      document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      if (state.view === 'day') state.anchorDow = todayDow();
-      closeSidebar();
-      renderAll();
+  // Add missing button
+  if (missing.length > 0) {
+    document.getElementById('btnAddMissing').addEventListener('click', async () => {
+      const btn = document.getElementById('btnAddMissing');
+      btn.textContent = 'Agregando...';
+      btn.disabled = true;
+      for (const g of missing) {
+        games.push(g);
+        await saveGame(g);
+      }
+      render();
+      document.getElementById('compareBody').innerHTML = `
+        <div class="compare-item" style="justify-content:center;color:#22c55e;font-weight:600;margin-top:12px">
+          ✅ ${missing.length} juegos agregados correctamente
+        </div>`;
+      showHint(`✓ ${missing.length} juegos agregados`, 'ok');
     });
-  });
-
-  // Day navigation (prev/next cycle through days of the week, wrapping around)
-  document.getElementById('prev-btn').addEventListener('click', () => {
-    state.anchorDow = (state.anchorDow + 6) % 7;
-    renderAll();
-  });
-  document.getElementById('next-btn').addEventListener('click', () => {
-    state.anchorDow = (state.anchorDow + 1) % 7;
-    renderAll();
-  });
-  document.getElementById('today-btn').addEventListener('click', () => {
-    state.anchorDow = todayDow();
-    renderAll();
-  });
-
-  // Add class
-  document.getElementById('add-btn').addEventListener('click', () => {
-    const dow = state.view === 'day' ? state.anchorDow : undefined;
-    openAddModal(dow);
-  });
-
-  // Form modal
-  document.getElementById('modal-close').addEventListener('click', closeModal);
-  document.getElementById('cancel-btn').addEventListener('click', closeModal);
-  document.getElementById('save-btn').addEventListener('click', saveClassFromForm);
-  document.getElementById('delete-btn').addEventListener('click', deleteCurrentClass);
-
-  document.querySelectorAll('.day-tag').forEach(btn => {
-    btn.addEventListener('click', () => btn.classList.toggle('selected'));
-  });
-
-  document.getElementById('f-color').addEventListener('input', e => {
-    selectPresetColor(e.target.value);
-  });
-
-  // Detail modal
-  document.getElementById('detail-close').addEventListener('click', () => {
-    document.getElementById('detail-modal').classList.add('hidden');
-  });
-  document.getElementById('detail-edit-btn').addEventListener('click', () => {
-    document.getElementById('detail-modal').classList.add('hidden');
-    if (detailCurrentCls) openEditModal(detailCurrentCls);
-  });
-
-  // Close modals on overlay click
-  document.getElementById('class-modal').addEventListener('click', e => {
-    if (e.target === e.currentTarget) closeModal();
-  });
-  document.getElementById('detail-modal').addEventListener('click', e => {
-    if (e.target === e.currentTarget) document.getElementById('detail-modal').classList.add('hidden');
-  });
-
-  // Theme
-  document.getElementById('theme-dark-btn').addEventListener('click', async () => {
-    await saveSetting('theme', 'dark');
-    applyTheme('dark');
-    document.getElementById('theme-dark-btn').classList.add('active');
-    document.getElementById('theme-light-btn').classList.remove('active');
-  });
-  document.getElementById('theme-light-btn').addEventListener('click', async () => {
-    await saveSetting('theme', 'light');
-    applyTheme('light');
-    document.getElementById('theme-light-btn').classList.add('active');
-    document.getElementById('theme-dark-btn').classList.remove('active');
-  });
-
-  // Accent color
-  document.getElementById('accent-color-input').addEventListener('input', async e => {
-    await saveSetting('accent', e.target.value);
-    applyAccent(e.target.value);
-  });
-
-  // Time range
-  document.getElementById('range-start').addEventListener('change', async e => {
-    await saveSetting('rangeStart', e.target.value);
-    renderAll();
-  });
-  document.getElementById('range-end').addEventListener('change', async e => {
-    await saveSetting('rangeEnd', e.target.value);
-    renderAll();
-  });
-
-  // App name
-  document.getElementById('app-name-input').addEventListener('input', async e => {
-    const name = e.target.value || 'Horario';
-    document.getElementById('header-title').textContent = name;
-    document.title = name;
-    await saveSetting('appName', name);
-  });
-
-  // Export / Import
-  document.getElementById('export-btn').addEventListener('click', exportBackup);
-  document.getElementById('import-btn').addEventListener('click', () => {
-    document.getElementById('import-file').click();
-  });
-  document.getElementById('import-file').addEventListener('change', e => {
-    if (e.target.files[0]) importBackup(e.target.files[0]);
-    e.target.value = '';
-  });
-
-  // Keyboard close
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-      document.getElementById('class-modal').classList.add('hidden');
-      document.getElementById('detail-modal').classList.add('hidden');
-      closeSidebar();
-    }
-  });
-
-  // Service Worker
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW:', err));
   }
 }
 
-boot();
+document.getElementById('btnCloseCompare').addEventListener('click', () => {
+  document.getElementById('compareOverlay').classList.remove('open');
+});
+document.getElementById('compareOverlay').addEventListener('click', e => {
+  if (e.target.id === 'compareOverlay') document.getElementById('compareOverlay').classList.remove('open');
+});
+
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
+// ===== INIT =====
+window.addEventListener('load', async () => {
+  await openDB();
+
+  // Load from IndexedDB first (instant, offline-safe)
+  games = await dbGetAll();
+  applyAccent(currentAccent);
+  const savedName = localStorage.getItem('completados_appname');
+  if (savedName) {
+    document.querySelector('.app-name').textContent = savedName;
+    document.querySelector('.splash-name').textContent = savedName;
+    document.title = savedName;
+  }
+  document.querySelectorAll('.view-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === currentView);
+  });
+  document.querySelector(`.sort-btn[data-sort="${currentSort}"]`)?.classList.add('active');
+  document.querySelector(`.sort-btn:not([data-sort="${currentSort}"])`)?.classList.remove('active');
+  updateSortBtnLabels();
+  render();
+  setTimeout(() => document.getElementById('splash').classList.add('out'), 800);
+
+  // Then connect Firebase (updates will come via onSnapshot)
+  await initFirebase();
+});

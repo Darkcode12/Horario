@@ -2,178 +2,278 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Horario</title>
-  <meta name="description" content="Tu horario escolar personal" />
-  <meta name="theme-color" content="#0f0f12" id="theme-meta" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Completados" />
+  <title>Completados</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
-<body class="theme-dark">
-
-<!-- ═══════════════════════════════ SPLASH ═══════════════════════════════ -->
-<div id="splash">
-  <div class="splash-inner">
-    <div class="splash-icon">◈</div>
-    <div class="splash-name" id="splash-name">Horario</div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════ APP SHELL ════════════════════════════ -->
+<body>
 <div id="app">
 
-  <!-- HEADER -->
-  <header id="header">
-    <div class="header-left">
-      <button id="menu-btn" class="icon-btn" title="Menú">☰</button>
-      <div class="header-title" id="header-title">Horario</div>
+  <!-- SPLASH -->
+  <div id="splash">
+    <div class="splash-inner">
+      <div class="splash-icon">◈</div>
+      <div class="splash-name">Completados</div>
     </div>
-    <div class="header-right">
-      <button id="today-btn" class="pill-btn">Hoy</button>
-      <button id="add-btn" class="icon-btn accent" title="Agregar clase">+</button>
+  </div>
+
+  <!-- TOPBAR -->
+  <header id="topbar">
+    <div class="topbar-left">
+      <span class="app-logo">◈</span>
+      <span class="app-name">Completados</span>
+    </div>
+    <div class="topbar-right">
+      <div class="topbar-info">
+        <span class="game-count" id="gameCount">0 juegos</span>
+        <span class="sync-status" id="syncStatus">☁ Conectando...</span>
+      </div>
+      <div class="topbar-btns">
+        <button class="icon-btn icon-btn-ghost" id="btnSettings" title="Ajustes">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnAdd" title="Agregar juego">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><line x1="10" y1="3" x2="10" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
     </div>
   </header>
 
-  <!-- SIDEBAR -->
-  <aside id="sidebar">
-    <div class="sidebar-header">
-      <div class="sidebar-logo">◈</div>
-      <input id="app-name-input" class="app-name-input" value="Horario" maxlength="32" />
-      <button id="sidebar-close" class="icon-btn">✕</button>
+  <!-- TOOLBAR -->
+  <div id="toolbar">
+    <div class="sort-btns">
+      <button class="sort-btn active" data-sort="recent" data-dir="desc">Recientes ↓</button>
+      <button class="sort-btn" data-sort="alpha" data-dir="asc">A–Z ↑</button>
     </div>
-    <nav class="sidebar-nav">
-      <button class="nav-item active" data-view="week"><span class="nav-icon">▦</span>Semana</button>
-      <button class="nav-item" data-view="day"><span class="nav-icon">▬</span>Día</button>
-    </nav>
-    <div class="sidebar-section">Ajustes</div>
-    <div class="sidebar-settings">
-      <div class="setting-row">
-        <span>Tema</span>
-        <div class="toggle-group">
-          <button class="toggle-btn active" id="theme-dark-btn">Oscuro</button>
-          <button class="toggle-btn" id="theme-light-btn">Claro</button>
-        </div>
-      </div>
-      <div class="setting-row">
-        <span>Color de interfaz</span>
-        <input type="color" id="accent-color-input" value="#6c63ff" class="color-swatch-input" />
-      </div>
-      <div class="setting-row col">
-        <span>Rango de horas visibles</span>
-        <div class="time-range-row">
-          <label>Inicio <input type="time" id="range-start" value="07:00" /></label>
-          <label>Fin <input type="time" id="range-end" value="21:00" /></label>
-        </div>
-      </div>
+    <div class="view-btns">
+      <button class="view-btn active" data-view="grid3" title="Cuadrícula 3">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="4" height="4" rx="1"/><rect x="6" y="1" width="4" height="4" rx="1"/><rect x="11" y="1" width="4" height="4" rx="1"/><rect x="1" y="7" width="4" height="4" rx="1"/><rect x="6" y="7" width="4" height="4" rx="1"/><rect x="11" y="7" width="4" height="4" rx="1"/><rect x="1" y="13" width="4" height="2" rx="1"/><rect x="6" y="13" width="4" height="2" rx="1"/><rect x="11" y="13" width="4" height="2" rx="1"/></svg>
+      </button>
+      <button class="view-btn" data-view="grid" title="Cuadrícula 2">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+      </button>
+      <button class="view-btn" data-view="list" title="Lista">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="2" width="5" height="5" rx="1"/><rect x="8" y="3" width="7" height="1.5" rx="0.75"/><rect x="8" y="5.5" width="5" height="1.5" rx="0.75"/><rect x="1" y="9" width="5" height="5" rx="1"/><rect x="8" y="10" width="7" height="1.5" rx="0.75"/><rect x="8" y="12.5" width="5" height="1.5" rx="0.75"/></svg>
+      </button>
     </div>
-    <div class="sidebar-section">Datos</div>
-    <div class="sidebar-data-btns">
-      <button id="export-btn" class="data-btn">⬆ Exportar backup</button>
-      <button id="import-btn" class="data-btn">⬇ Importar backup</button>
-      <input type="file" id="import-file" accept=".json" style="display:none" />
-    </div>
-    <div class="sidebar-footer">v1.0 • Horario PWA</div>
-  </aside>
-  <div id="sidebar-overlay"></div>
-
-  <!-- DATE NAV -->
-  <div id="date-nav">
-    <button id="prev-btn" class="nav-arrow">‹</button>
-    <div id="date-labels" class="date-labels"></div>
-    <button id="next-btn" class="nav-arrow">›</button>
   </div>
 
-  <!-- SCHEDULE AREA -->
-  <main id="schedule-area">
-    <div id="time-col" class="time-col"></div>
-    <div id="days-grid" class="days-grid"></div>
+  <!-- COLLECTION -->
+  <main id="main">
+    <div id="collection"></div>
+    <div id="emptyState" class="empty-state">
+      <div class="empty-glyph">◈</div>
+      <p>Tu colección está vacía</p>
+      <span>Toca <strong>+</strong> para agregar tu primer juego</span>
+    </div>
   </main>
 
-</div>
+  <!-- MODAL AGREGAR -->
+  <div class="overlay" id="addOverlay">
+    <div class="sheet" id="addSheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Agregar juego</div>
 
-<!-- ══════════════════════ MODAL: AGREGAR/EDITAR CLASE ══════════════════ -->
-<div id="class-modal" class="modal-overlay hidden">
-  <div class="modal-box">
-    <div class="modal-header">
-      <h2 id="modal-title">Nueva clase</h2>
-      <button class="icon-btn modal-close" id="modal-close">✕</button>
+      <div class="field">
+        <label>Nombre del juego</label>
+        <input type="text" id="inp-name" placeholder="Ej. The Last of Us, Hollow Knight..." autocomplete="off" />
+      </div>
+
+      <div class="field">
+        <label>Portada</label>
+        <div class="img-tabs">
+          <button class="itab active" data-tab="url">URL de imagen</button>
+          <button class="itab" data-tab="file">Subir foto</button>
+        </div>
+
+        <div id="tab-url">
+          <input type="url" id="inp-url" placeholder="https://..." autocomplete="off" />
+        </div>
+        <div id="tab-file" style="display:none">
+          <label class="file-area" for="inp-file">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span id="file-label">Toca para elegir imagen</span>
+            <input type="file" id="inp-file" accept="image/*" />
+          </label>
+        </div>
+        <div id="img-preview-wrap" style="display:none">
+          <img id="img-preview" class="cover-preview" />
+          <button class="clear-img" id="btnClearImg">✕ Quitar</button>
+        </div>
+      </div>
+
+      <button class="btn-primary" id="btnSave">Guardar juego</button>
     </div>
-    <div class="modal-body">
-      <div class="form-group">
-        <label>Materia *</label>
-        <input type="text" id="f-subject" placeholder="Ej. Cálculo Diferencial" maxlength="60" />
+  </div>
+
+  <!-- MODAL DETALLE -->
+  <div class="overlay" id="detailOverlay">
+    <div class="sheet detail-sheet" id="detailSheet">
+      <div class="sheet-handle"></div>
+      <div class="detail-cover-wrap">
+        <div id="detail-cover" class="detail-cover"></div>
       </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label>Inicio *</label>
-          <input type="time" id="f-start" />
-        </div>
-        <div class="form-group">
-          <label>Fin *</label>
-          <input type="time" id="f-end" />
-        </div>
+      <div class="detail-info">
+        <div class="detail-name" id="detail-name"></div>
+        <button class="detail-date-btn" id="detail-date" title="Editar fecha">
+          <span id="detail-date-text"></span>
+          <span class="date-edit-icon">✎</span>
+        </button>
       </div>
-      <div class="form-group">
-        <label>Días *</label>
-        <div class="day-picker" id="day-picker">
-          <button class="day-tag" data-day="0">L</button>
-          <button class="day-tag" data-day="1">M</button>
-          <button class="day-tag" data-day="2">X</button>
-          <button class="day-tag" data-day="3">J</button>
-          <button class="day-tag" data-day="4">V</button>
-          <button class="day-tag" data-day="5">S</button>
-          <button class="day-tag" data-day="6">D</button>
-        </div>
-      </div>
-      <div class="form-group">
-        <label>Salón *</label>
-        <input type="text" id="f-room" placeholder="Ej. A-204" maxlength="40" />
-      </div>
-      <div class="form-group">
-        <label>Color</label>
-        <div class="color-row">
-          <div class="preset-colors" id="preset-colors"></div>
-          <input type="color" id="f-color" class="color-swatch-input" />
-        </div>
-      </div>
-      <div class="form-group">
-        <label>Descripción <span class="optional">(opcional)</span></label>
-        <textarea id="f-desc" rows="3" placeholder="Notas, profesor, materiales…"></textarea>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button id="delete-btn" class="btn-danger hidden">Eliminar</button>
-      <div class="modal-footer-right">
-        <button id="cancel-btn" class="btn-ghost">Cancelar</button>
-        <button id="save-btn" class="btn-primary">Guardar</button>
+      <div class="detail-actions">
+        <button class="btn-edit" id="btnEdit">✎ Nombre</button>
+        <button class="btn-edit" id="btnEditImg">🖼 Imagen</button>
+        <button class="btn-danger" id="btnDelete">Eliminar</button>
       </div>
     </div>
   </div>
-</div>
 
-<!-- ══════════════════════ MODAL: DETALLE CLASE ═════════════════════════ -->
-<div id="detail-modal" class="modal-overlay hidden">
-  <div class="modal-box detail-box">
-    <div class="detail-color-bar" id="detail-color-bar"></div>
-    <div class="modal-header">
-      <h2 id="detail-subject"></h2>
-      <button class="icon-btn modal-close" id="detail-close">✕</button>
-    </div>
-    <div class="detail-body">
-      <div class="detail-row"><span class="detail-icon">⏱</span><span id="detail-time"></span></div>
-      <div class="detail-row"><span class="detail-icon">📍</span><span id="detail-room"></span></div>
-      <div class="detail-row" id="detail-desc-row"><span class="detail-icon">📝</span><span id="detail-desc"></span></div>
-    </div>
-    <div class="modal-footer">
-      <button id="detail-edit-btn" class="btn-ghost">Editar</button>
+  <!-- MODAL EDITAR NOMBRE -->
+  <div class="overlay" id="editOverlay">
+    <div class="sheet edit-sheet" id="editSheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Editar nombre</div>
+      <div class="field">
+        <label>Nombre</label>
+        <input type="text" id="inp-edit-name" autocomplete="off" />
+      </div>
+      <button class="btn-primary" id="btnSaveEdit">Guardar cambio</button>
     </div>
   </div>
-</div>
 
+  <!-- MODAL AJUSTES -->
+  <div class="overlay" id="settingsOverlay">
+    <div class="sheet settings-sheet" id="settingsSheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Ajustes</div>
+
+      <div class="field">
+        <label>Nombre de la app</label>
+        <input type="text" id="inp-app-name" placeholder="Completados" autocomplete="off" maxlength="24" />
+      </div>
+
+      <div class="field">
+        <label>Color de acento</label>
+        <div class="color-grid" id="colorGrid"></div>
+        <div class="custom-color-row">
+          <span class="custom-color-label">Color personalizado</span>
+          <input type="color" id="inp-custom-color" class="color-picker" />
+        </div>
+      </div>
+
+      <button class="btn-primary" id="btnSaveSettings">Guardar ajustes</button>
+
+      <div class="field">
+        <label>Copia de seguridad</label>
+        <div class="backup-row">
+          <button class="btn-backup" id="btnExport">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Exportar colección
+          </button>
+          <button class="btn-backup btn-backup-import" id="btnImport">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Importar colección
+          </button>
+          <button class="btn-backup btn-backup-compare" id="btnCompare">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2v-4M9 21H5a2 2 0 01-2-2v-4m0 0h18"/></svg>
+            Comparar backup
+          </button>
+          <input type="file" id="inp-backup-file" accept=".json" style="display:none" />
+          <input type="file" id="inp-compare-file" accept=".json" style="display:none" />
+        </div>
+        <div class="backup-hint" id="backupHint"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL EDITAR FECHA -->
+  <div class="overlay" id="dateOverlay">
+    <div class="sheet edit-sheet" id="dateSheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Editar fecha</div>
+      <div class="field">
+        <label>Fecha y hora</label>
+        <div class="date-grid">
+          <div class="date-field">
+            <span class="date-field-label">Día</span>
+            <input type="number" id="d-day" min="1" max="31" placeholder="01" />
+          </div>
+          <div class="date-field">
+            <span class="date-field-label">Mes</span>
+            <input type="number" id="d-month" min="1" max="12" placeholder="01" />
+          </div>
+          <div class="date-field">
+            <span class="date-field-label">Año</span>
+            <input type="number" id="d-year" min="2000" max="2099" placeholder="2025" />
+          </div>
+          <div class="date-field">
+            <span class="date-field-label">Hora</span>
+            <input type="number" id="d-hour" min="0" max="23" placeholder="00" />
+          </div>
+          <div class="date-field">
+            <span class="date-field-label">Min</span>
+            <input type="number" id="d-min" min="0" max="59" placeholder="00" />
+          </div>
+          <div class="date-field">
+            <span class="date-field-label">Seg</span>
+            <input type="number" id="d-sec" min="0" max="59" placeholder="00" />
+          </div>
+        </div>
+      </div>
+      <button class="btn-primary" id="btnSaveDate">Guardar fecha</button>
+    </div>
+  </div>
+
+  <!-- MODAL EDITAR IMAGEN -->
+  <div class="overlay" id="editImgOverlay">
+    <div class="sheet edit-sheet" id="editImgSheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title">Editar imagen</div>
+      <div class="field">
+        <label>Imagen</label>
+        <div class="img-tabs">
+          <button class="edit-itab active" data-tab="url">URL de imagen</button>
+          <button class="edit-itab" data-tab="file">Subir foto</button>
+        </div>
+        <div id="edit-tab-url">
+          <input type="url" id="inp-edit-img-url" placeholder="https://..." autocomplete="off" />
+        </div>
+        <div id="edit-tab-file" style="display:none">
+          <label class="file-area" for="inp-edit-img-file">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span id="edit-file-label">Toca para elegir imagen</span>
+            <input type="file" id="inp-edit-img-file" accept="image/*" />
+          </label>
+        </div>
+        <div id="edit-img-preview-wrap" style="display:none; align-items:center; gap:12px; margin-top:8px;">
+          <img id="edit-img-preview" class="cover-preview" />
+        </div>
+      </div>
+      <button class="btn-primary" id="btnSaveEditImg">Guardar imagen</button>
+      <button class="btn-remove-img" id="btnRemoveImg">Quitar imagen</button>
+    </div>
+  </div>
+
+  <!-- COMPARE OVERLAY -->
+  <div class="modal-overlay" id="compareOverlay">
+    <div class="modal compare-modal" id="compareModal">
+      <div class="modal-header">
+        <span class="modal-title">Comparar backup</span>
+        <button class="modal-close" id="btnCloseCompare">✕</button>
+      </div>
+      <div class="modal-body" id="compareBody"></div>
+    </div>
+  </div>
+
+</div>
 <script src="app.js"></script>
 </body>
 </html>
